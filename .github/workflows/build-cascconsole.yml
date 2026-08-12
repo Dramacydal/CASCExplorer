@@ -1,0 +1,52 @@
+name: Build CASCConsole
+
+on:
+  push:
+    branches:
+      - cascconsole-ci
+    paths:
+      - 'CASCConsole/**'
+      - 'CascLib/**'
+      - '.github/workflows/build-cascconsole.yml'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Build CASCConsole (net48)
+        run: dotnet build CASCConsole/CASCConsole.csproj -c Release -f net48
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $publishDir = "CASCConsole/bin/Release/net48"
+          Compress-Archive -Path "$publishDir/*" -DestinationPath "CASCConsole.zip" -Force
+
+      - name: Publish rolling release
+        uses: ncipollo/release-action@v1
+        with:
+          tag: build-latest
+          name: "CASCConsole (auto-build)"
+          body: |
+            Automatic build from commit ${{ github.sha }} on `${{ github.ref_name }}`.
+            Not a versioned release -- this asset is overwritten on every build.
+          prerelease: true
+          allowUpdates: true
+          removeArtifacts: true
+          replacesArtifacts: true
+          artifacts: "CASCConsole.zip"
+          token: ${{ secrets.GITHUB_TOKEN }}

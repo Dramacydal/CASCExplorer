@@ -14,7 +14,9 @@ namespace CASCConsole
     {
         Pattern,
         Listfile,
-        Regexp
+        Regexp,
+        FileDataId,
+        Info
     }
 
     class CASCConsoleOptions
@@ -33,7 +35,7 @@ namespace CASCConsole
     internal class CASCConsoleOptionsBinder : BinderBase<CASCConsoleOptions>
     {
         private readonly Option<ExtractMode> modeOption = new Option<ExtractMode>(new[] { "-m", "--mode" }, "Extraction mode") { IsRequired = true };
-        private readonly Option<string> modeParamOption = new Option<string>(new[] { "-e", "--eparam" }, "Extraction mode parameter (example: *.* for Pattern, listfile.csv for Listfile, world/maps/(azeroth|kalimdor)/.* for Regexp)") { IsRequired = true };
+        private readonly Option<string> modeParamOption = new Option<string>(new[] { "-e", "--eparam" }, "Extraction mode parameter (example: *.* for Pattern, listfile.csv for Listfile, world/maps/(azeroth|kalimdor)/.* for Regexp, 213078,528239 for FileDataId/Info)") { IsRequired = true };
         private readonly Option<string> destOption = new Option<string>(new[] { "-d", "--dest" }, "Destination folder path") { IsRequired = true };
         private readonly Option<LocaleFlags> localeOption = new Option<LocaleFlags>(new[] { "-l", "--locale" }, "Product locale") { IsRequired = true };
         private readonly Option<string> productOption = new Option<string>(new[] { "-p", "--product" }, "Product uid") { IsRequired = true };
@@ -269,6 +271,62 @@ namespace CASCConsole
 
                     foreach (var file in names)
                         ExtractFile(cascHandler, 0, file, destFolder);
+                }
+            }
+            else if (mode == ExtractMode.FileDataId)
+            {
+                if (cascHandler.Root is WowRootHandler wowRoot)
+                {
+                    var ids = modeParam.Split(',').Select(s => int.Parse(s.Trim()));
+
+                    foreach (var id in ids)
+                    {
+                        ulong hash = wowRoot.GetHashByFileDataId(id);
+
+                        if (hash == 0)
+                        {
+                            Console.WriteLine($"FileDataId {id}: not found in root for this build/locale");
+                            continue;
+                        }
+
+                        string name = CASCFile.Files.TryGetValue(hash, out CASCFile file) ? file.FullName : $"FILEDATA_{id}";
+
+                        ExtractFile(cascHandler, hash, name, destFolder);
+                    }
+                }
+                else
+                {
+                    Console.WriteLine("FileDataId mode requires a WoW storage (WowRootHandler)");
+                }
+            }
+            else if (mode == ExtractMode.Info)
+            {
+                if (cascHandler.Root is WowRootHandler wowRoot)
+                {
+                    var ids = modeParam.Split(',').Select(s => int.Parse(s.Trim()));
+
+                    foreach (var id in ids)
+                    {
+                        // ALL entries regardless of locale/override -- unlike GetEntriesByFileDataId,
+                        // which filters down to what this run's own -l/-a/-h options would actually
+                        // pick. Seeing every variant (including other locales/content flags) is the
+                        // whole point of this mode.
+                        var entries = wowRoot.GetAllEntriesByFileDataId(id).ToList();
+                        ulong hash = wowRoot.GetHashByFileDataId(id);
+                        string name = hash != 0 && CASCFile.Files.TryGetValue(hash, out CASCFile file) ? file.FullName : $"FILEDATA_{id}";
+
+                        Console.WriteLine($"FileDataId {id} ({name}): {entries.Count} entr{(entries.Count == 1 ? "y" : "ies")}");
+
+                        foreach (var e in entries)
+                            Console.WriteLine($"  cKey={e.cKey.ToHexString()} ContentFlags={e.ContentFlags} LocaleFlags={e.LocaleFlags}");
+
+                        if (entries.Count == 0)
+                            Console.WriteLine("  (not found in root for this build at all)");
+                    }
+                }
+                else
+                {
+                    Console.WriteLine("Info mode requires a WoW storage (WowRootHandler)");
                 }
             }
 
